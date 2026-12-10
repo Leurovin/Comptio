@@ -1,5 +1,5 @@
 /* Comptio PWA : garde l'application (pas les données bancaires) pour la lancer sans réseau. */
-const CACHE = 'comptio-pwa-4';
+const CACHE = 'comptio-pwa-5';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
