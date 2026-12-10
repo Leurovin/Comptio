@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ea580c">
+<title>Participation — BAObar</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#f4f6fb;color:#1b2433;font-size:18px}
+header{background:#ea580c;color:#fff;padding:12px 16px;font-weight:800;display:flex;gap:10px;align-items:center}
+header img{width:30px;height:30px;border-radius:8px}header small{font-weight:500;opacity:.9;margin-left:auto}
+main{max-width:640px;margin:0 auto;padding:16px}
+.card{background:#fff;border-radius:18px;padding:18px;box-shadow:0 2px 10px rgba(20,30,60,.08);display:flex;flex-direction:column;gap:14px}
+h1{font-size:1.25rem;margin:0}.hint{color:#5b6577;font-size:.95rem}
+.opt{border:2px solid #d6dcea;border-radius:14px;background:#fff;padding:14px 16px;font:inherit;font-weight:650;text-align:left;cursor:pointer;display:flex;gap:10px;align-items:center}
+.opt.on{border-color:#ea580c;background:#fff1e8}.opt .m{font-size:1.5rem}
+.moods{display:flex;gap:8px;justify-content:space-between}.moods .opt{flex:1;justify-content:center;font-size:2rem;padding:12px 0}
+input[type=text],input[type=number],textarea{font:inherit;padding:12px;border:2px solid #d6dcea;border-radius:12px;width:100%}
+textarea{min-height:110px}
+.btn{font:inherit;font-weight:800;border:0;border-radius:14px;padding:14px 18px;background:#ea580c;color:#fff;cursor:pointer}
+.btn.sec{background:#e8ecf4;color:#1b2433}.btn:disabled{opacity:.5}
+.ok{color:#15803d;font-weight:700}.err{color:#b91c1c;font-weight:700}
+.rk{display:flex;gap:8px;align-items:center}.rk .opt{flex:1}.rk button{width:44px;height:44px;border-radius:12px;border:2px solid #d6dcea;background:#fff;font-size:1.1rem}
+.wait{text-align:center;padding:30px 10px}
+</style>
+</head>
+<body>
+<header><img src="icons/icon-192.png" alt=""><span id="ttl">Participation</span><small id="st"></small></header>
+<main><div id="root" class="card"><div class="wait">Connexion…</div></div></main>
+<script src="js/part-common.js"></script>
+<script>
+'use strict';
+const P = new URLSearchParams(location.search);
+const ROOM = (P.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), API = P.get('api') || '';
+const $root = document.getElementById('root'), el = Part.el;
+let CID = ''; try { CID = localStorage.getItem('bao_cid') || ''; if (!CID) { CID = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('bao_cid', CID); } } catch { CID = Math.random().toString(36).slice(2); }
+let shown = '', cur = null;
+const mem = (qid, v) => { const k = 'bao_v_' + ROOM + '_' + qid; try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); localStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };
+
+function msg(t, cls) { return el('p', { class: cls || 'hint' }, t); }
+async function send(q, answer, status) {
+  status.className = 'hint'; status.textContent = 'Envoi…';
+  try {
+    const r = await Part.call(API, 'vote', { room: ROOM, q: q.id, cid: CID, answer }, true);
+    if (r.ok) { mem(q.id, answer); status.className = 'ok'; status.textContent = '✓ Réponse envoyée (tu peux la modifier tant que la question est ouverte)'; }
+    else { status.className = 'err'; status.textContent = r.err || 'Erreur'; }
+  } catch { status.className = 'err'; status.textContent = 'Pas de connexion, réessaie.'; }
+}
+
+function form(q, state) {
+  const status = el('p', { class: 'hint' }, mem(q.id) !== null ? '✓ Tu as déjà répondu (tu peux modifier)' : ''), saved = mem(q.id);
+  const wrap = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
+  const sendBtn = fn => el('button', { class: 'btn', type: 'button', onclick: () => fn() }, 'Envoyer');
+  const t = q.type, o = Part.opts(q);
+  if (Part.isChoice(t)) {
+    const multi = t === 'choice' && q.multi; let sel = new Set(Array.isArray(saved) ? saved : []);
+    const btns = o.map((txt, i) => {
+      const b = el('button', { type: 'button', class: 'opt', onclick: () => {
+        if (multi) { sel.has(i) ? sel.delete(i) : sel.add(i); } else { sel = new Set([i]); }
+        paint(); if (!multi) send(q, [i], status);
+      } }, t === 'mood' ? el('span', { class: 'm' }, txt) : txt);
+      return b;
+    });
+    const paint = () => btns.forEach((b, i) => b.classList.toggle('on', sel.has(i)));
+    paint();
+    if (t === 'mood') wrap.append(el('div', { class: 'moods' }, btns)); else wrap.append(...btns);
+    if (multi) { wrap.append(el('p', { class: 'hint' }, 'Plusieurs réponses possibles.'), sendBtn(() => sel.size ? send(q, [...sel].sort(), status) : (status.className = 'err', status.textContent = 'Choisis au moins une réponse.'))); }
+  } else if (t === 'short') {
+    const i = el('input', { type: 'text', value: typeof saved === 'string' ? saved : '', maxlength: 120, placeholder: 'Ta réponse' });
+    wrap.append(i, sendBtn(() => i.value.trim() && send(q, i.value.trim(), status)));
+  } else if (t === 'long') {
+    const i = el('textarea', { maxlength: 800, placeholder: 'Ta réponse' }, '');
+    if (typeof saved === 'string') i.value = saved;
+    wrap.append(i, sendBtn(() => i.value.trim() && send(q, i.value.trim(), status)));
+  } else if (t === 'number') {
+    const i = el('input', { type: 'number', step: 'any', inputmode: 'decimal', value: saved != null ? String(saved) : '', placeholder: 'Un nombre' });
+    wrap.append(i, sendBtn(() => { const v = parseFloat(String(i.value).replace(',', '.')); if (isFinite(v)) send(q, v, status); }));
+  } else if (t === 'cloud') {
+    const n = Math.min(5, Math.max(1, q.max || 3)), ins = Array.from({ length: n }, (_, k) => el('input', { type: 'text', maxlength: 40, placeholder: 'Mot ' + (k + 1), value: Array.isArray(saved) ? (saved[k] || '') : '' }));
+    wrap.append(...ins, sendBtn(() => { const w = ins.map(x => x.value.trim()).filter(Boolean); if (w.length) send(q, w, status); }));
+  } else if (t === 'rank') {
+    let order = Array.isArray(saved) && saved.length === o.length ? saved.slice() : o.map((_, i) => i);
+    const list = el('div', { style: 'display:flex;flex-direction:column;gap:8px' });
+    const paint = () => { list.innerHTML = ''; order.forEach((idx, pos) => list.append(el('div', { class: 'rk' }, el('span', { class: 'hint' }, (pos + 1) + '.'), el('div', { class: 'opt' }, o[idx]),
+      el('button', { type: 'button', 'aria-label': 'Monter', onclick: () => { if (pos > 0) { [order[pos - 1], order[pos]] = [order[pos], order[pos - 1]]; paint(); } } }, '↑'),
+      el('button', { type: 'button', 'aria-label': 'Descendre', onclick: () => { if (pos < order.length - 1) { [order[pos + 1], order[pos]] = [order[pos], order[pos + 1]]; paint(); } } }, '↓')))); };
+    paint(); wrap.append(el('p', { class: 'hint' }, 'Classe du plus important (1) au moins important.'), list, sendBtn(() => send(q, order, status)));
+  }
+  wrap.append(status);
+  return wrap;
+}
+
+async function render(s) {
+  const q = s.question, sig = s.activeId + '|' + s.revealed + '|' + s.open;
+  document.getElementById('ttl').textContent = s.title || 'Participation';
+  if (sig === shown) return; shown = sig;
+  $root.innerHTML = '';
+  if (!q) { $root.append(el('div', { class: 'wait' }, el('div', { style: 'font-size:3rem' }, '⏳'), msg('En attente de la prochaine question…'))); return; }
+  $root.append(el('h1', null, q.text));
+  if (s.revealed) {
+    $root.append(msg('Résultats'));
+    try { const r = await Part.call(API, 'results', { room: ROOM, q: q.id }); if (r.ok) $root.append(Part.results(q, r.answers, { showCorrect: true })); else $root.append(msg(r.err, 'err')); } catch { $root.append(msg('Résultats indisponibles.', 'err')); }
+  } else if (!s.open) {
+    $root.append(msg('Les réponses sont fermées pour cette question.'));
+  } else $root.append(form(q, s));
+}
+async function tick() {
+  try {
+    const r = await Part.call(API, 'state', { room: ROOM });
+    document.getElementById('st').textContent = r.ok ? '● en direct' : '';
+    if (r.ok) { cur = r.state; await render(r.state); } else { $root.innerHTML = ''; $root.append(msg(r.err === 'salle inconnue' ? 'Salle introuvable : vérifie le code.' : (r.err || 'Erreur'), 'err')); shown = ''; }
+  } catch { document.getElementById('st').textContent = 'hors ligne'; }
+}
+if (!ROOM || !API) $root.innerHTML = '<p class="err">Lien incomplet : scanne à nouveau le QR code donné par le formateur.</p>';
+else { tick(); setInterval(tick, 2500); }
+</script>
+</body>
+</html>
