@@ -171,7 +171,7 @@ a.lnk{color:var(--brand);cursor:pointer;text-decoration:underline}
 <div id="login">
   <form class="login-box" id="loginForm" autocomplete="on" onsubmit="return false" method="post" action="javascript:void(0)">
     <h1><svg class="logo" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle class="a" cx="16" cy="16" r="15"/><circle class="b" cx="16" cy="16" r="11.5"/><text x="16" y="16.5" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" font-family="Arial,sans-serif">€</text></svg> Comptio</h1>
-    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.13.0</span></p>
+    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.14.0</span></p>
     <label class="f"><span>Identifiant</span><input name="id" type="text" autocomplete="username" required></label>
     <label class="f" style="margin-top:10px"><span>Mot de passe</span><input name="pwd" type="password" autocomplete="current-password" required></label>
     <p class="err-msg" id="loginErr" role="alert"></p>
@@ -303,7 +303,7 @@ const S = { token: null, boot: null, admin: false, tab: 'saisie', reminderTimer:
 const NAV = [
   { tab: 'home', label: 'Accueil' },
   { g: 'ops', label: 'Opérations courantes', items: [['ops', 'Opérations et prévisions'], ['rappro', 'Rapprochements'], ['ech', 'Échéances'], ['traiter', 'À traiter']] },
-  { g: 'out', label: 'Outils et analyse', items: [['proj', 'Solde à date'], ['cmp', 'Comparaison et calculs'], ['ana', 'Analyse'], ['prj', 'Projets']] },
+  { g: 'out', label: 'Outils et analyse', items: [['proj', 'Solde à date'], ['prep', 'Préparer le mois'], ['cmp', 'Comparaison et calculs'], ['ana', 'Analyse'], ['prj', 'Projets']] },
   { g: 'par', label: 'Paramètres et admin', items: [['params', 'Paramètres'], ['admin', 'Admin']] }
 ];
 /* Anciens onglets regroupés : [onglet d'accueil, sous-onglet] */
@@ -367,7 +367,7 @@ function callNet0(name, args) {
 /* Pas de service worker possible dans une application Apps Script : le mode hors ligne fonctionne tant que la page reste ouverte.
    - lectures : les dernières données consultées sont conservées sur l'appareil et réaffichées sans réseau ;
    - écritures (saisies, pointages, notes, tâches) : mises en file d'attente, puis rejouées au retour du réseau (identifiant `cid` : jamais de doublon). */
-const READ_CACHE = ['bootstrap', 'accueil', 'cagnotte_get', 'analyse', 'ops_search', 'projection', 'echeancier', 'env_list', 'projets_list', 'rec_list', 'a_traiter', 'notes_list', 'taches_list', 'rapprochement', 'cmp_get', 'hist_list', 'cat_list', 'projets_lignes', 'prefs_get', 'soldes'];
+const READ_CACHE = ['bootstrap', 'accueil', 'cagnotte_get', 'analyse', 'prep_mois', 'ops_search', 'projection', 'echeancier', 'env_list', 'projets_list', 'rec_list', 'a_traiter', 'notes_list', 'taches_list', 'rapprochement', 'cmp_get', 'hist_list', 'cat_list', 'projets_lignes', 'prefs_get', 'soldes'];
 const WRITE_Q = ['op_add', 'transfer_add', 'split_add', 'env_spend', 'op_pointer', 'note_save', 'tache_save', 'tache_toggle'];
 const LS = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
@@ -1723,6 +1723,65 @@ RENDER.cmpMain = async main => {
 let echMois = 6, echCompte = '';
 const MOIS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const moisLabel = k => k === 'avant' ? 'En retard (mois précédents)' : MOIS_FR[+k.slice(5) - 1] + ' ' + k.slice(0, 4);
+
+/* ====================== Préparer le mois ====================== */
+let prepMois = '', prepCompte = '';
+const moisAjout = (k, n) => { const d = new Date(Date.UTC(+k.slice(0, 4), +k.slice(5) - 1 + n, 1)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
+RENDER.prep = async main => {
+  const cs = comptes().filter(c => c.actif);
+  if (!prepCompte || !cs.find(c => c.id === prepCompte)) prepCompte = (ctxCompte && cs.find(c => c.id === ctxCompte)) ? ctxCompte : cs[0].id;
+  if (!prepMois) prepMois = moisAjout(S.boot.today.slice(0, 7), 1);
+  ctxCompte = prepCompte;
+  main.innerHTML = `<h2>Préparer le mois</h2>
+    <p class="muted small" style="margin-top:0">Le salaire de fin du mois précédent, puis les recettes (sans le salaire) et les dépenses du mois choisi : opérations déjà saisies, prévisions (enveloppes) et récurrences pas encore générées.</p>
+    <div class="card"><div class="row" style="align-items:flex-end;flex-wrap:wrap"><button class="btn" id="pPrev" title="Mois précédent" aria-label="Mois précédent">◀</button><div style="width:170px">${field('Mois à préparer', `<input type="month" id="pMois" value="${prepMois}">`)}</div><button class="btn" id="pNext" title="Mois suivant" aria-label="Mois suivant">▶</button>
+      <div style="width:220px">${field('Compte', `<select id="pCpt">${optsHtml(cs.map(c => [c.id, c.nom]), prepCompte)}</select>`)}</div>
+      <button class="btn primary" id="pNewEnv">+ Prévision</button><button class="btn" id="pNewRec">+ Récurrence</button><button class="btn" id="pGen" title="Crée dès maintenant les prévisions des récurrences du mois">Générer les prévisions du mois</button></div></div><div id="pBody"></div>`;
+  const draw = async () => {
+    const r = await run(() => call('prep_mois', { mois: prepMois, compte: prepCompte })); if (!r) return;
+    const envsAll = (await call('env_list', {})) || [], byEnv = {}; envsAll.forEach(e => byEnv[e.id] = e);
+    const body = $('#pBody'), mp = moisLabel(prepMois), mprec = moisLabel(moisAjout(prepMois, -1));
+    body.innerHTML = `<div class="tiles"><div class="tile"><div class="k">Salaire de fin ${esc(mprec)}</div><div class="v">${eurC(r.tot.salaire)}</div></div>
+      <div class="tile"><div class="k">Recettes de ${esc(mp)} (sans salaire)</div><div class="v">${eurC(r.tot.recettes)}</div></div>
+      <div class="tile"><div class="k">Dépenses de ${esc(mp)}</div><div class="v">${eurC(r.tot.depenses)}</div>${r.sansMontant ? `<div class="small muted">+ ${r.sansMontant} sans montant</div>` : ''}</div>
+      <div class="tile sel"><div class="k">Reste du mois (salaire + recettes − dépenses)</div><div class="v">${eurC(r.tot.net)}</div></div></div>
+      <p class="small muted" style="margin:8px 0">Solde prévu de ${esc(r.compte.nom)} au ${fd(r.salaireAu)} (salaire inclus) : <b>${eurC(r.soldes.finPrecedent)}</b> · au ${fd(r.au)}, sans le salaire de fin ${esc(mp)} : <b>${eurC(r.soldes.finMoisSansSalaire)}</b> (d'après les opérations et prévisions déjà créées ; les récurrences pas encore générées ne sont pas comptées).</p>
+      <div class="card"><h3 style="margin-top:0">Salaire de fin ${esc(mprec)}</h3><div class="slot" data-k="salaire"></div></div>
+      <div class="card"><h3 style="margin-top:0">Recettes de ${esc(mp)} <span class="small muted">(sans le salaire)</span></h3><div class="slot" data-k="recettes"></div></div>
+      <div class="card"><h3 style="margin-top:0">Dépenses de ${esc(mp)}</h3><div class="slot" data-k="depenses"></div></div>
+      ${r.salaireSuivant.length ? `<p class="small muted">Le salaire de fin ${esc(mp)} (${r.salaireSuivant.map(l => fd(l.date) + ' : ' + eur(l.montant)).join(' ; ')}) n'est pas compté ici : il servira au mois suivant.</p>` : ''}`;
+    ['salaire', 'recettes', 'depenses'].forEach(k => prepLignes($(`.slot[data-k="${k}"]`, body), r[k], byEnv, draw));
+  };
+  $('#pMois').onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { prepMois = e.target.value; draw(); } };
+  $('#pPrev').onclick = () => { prepMois = moisAjout(prepMois, -1); $('#pMois').value = prepMois; draw(); };
+  $('#pNext').onclick = () => { prepMois = moisAjout(prepMois, 1); $('#pMois').value = prepMois; draw(); };
+  $('#pCpt').onchange = e => { prepCompte = e.target.value; ctxCompte = prepCompte; draw(); };
+  $('#pNewEnv').onclick = () => envModal({ date: prepMois + '-01', compte: prepCompte }, draw);
+  $('#pNewRec').onclick = () => recModal({ periode_mois: 12, nb_restant: 1, prochaine: prepMois + '-01', compte: prepCompte }, draw);
+  $('#pGen').onclick = async () => {
+    const fin = new Date(Date.UTC(+prepMois.slice(0, 4), +prepMois.slice(5), 0)), t0 = new Date(S.boot.today + 'T00:00:00Z');
+    const g = await run(() => call('rec_generer', { jours: Math.max(1, Math.ceil((fin - t0) / 86400000) + 1) }));
+    if (g) { toast(g.crees ? `${g.crees} prévision(s) créée(s).` : 'Rien à générer.'); draw(); }
+  };
+  await draw();
+};
+function prepLignes(slot, lignes, byEnv, draw) {
+  if (!lignes.length) { slot.innerHTML = '<p class="small muted" style="margin:0">Aucune ligne.</p>'; return; }
+  const envL = lignes.filter(l => l.type === 'env').map(l => byEnv[l.id]).filter(Boolean), opL = lignes.filter(l => l.type === 'op'), recL = lignes.filter(l => l.type === 'rec');
+  if (envL.length) slot.append(envTable(envL, draw));
+  if (opL.length) slot.append(html(`<div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Date</th><th>Opération déjà saisie</th><th>Catégorie</th><th class="num">Montant</th><th>Pointage</th></tr></thead><tbody>${opL.map(l => `<tr><td>${fd(l.date)}</td><td>${esc(l.libelle)}</td><td>${esc(l.categorie)}</td><td class="num">${eurC(l.montant)}</td><td>${l.pointe ? '<span class="pill ok">pointée</span>' : '<span class="pill warn">NP</span>'}</td></tr>`).join('')}</tbody></table></div>`));
+  if (recL.length) {
+    const w = html(`<div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Date</th><th>Libellé (récurrence : pas encore générée)</th><th>Catégorie</th><th class="num">Montant</th><th>Périodicité</th><th></th></tr></thead><tbody>${recL.map(l => `<tr data-id="${esc(l.id)}" data-d="${l.date}"><td>${fd(l.date)}</td><td>${esc(l.libelle)}</td><td>${esc(l.categorie)}</td><td class="num">${l.montant === null ? '<span class="pill warn">variable</span>' : eurC(l.montant)}</td><td class="small">${esc(l.periode)}</td><td class="act"><button class="btn sm ico rm1" title="Modifier la récurrence" aria-label="Modifier la récurrence">✏️</button>${l.premiere ? '<button class="btn sm ico ce1" title="Créer la prévision de cette échéance maintenant" aria-label="Créer la prévision">➕</button><button class="btn sm ico sk1" title="Passer cette échéance sans créer de prévision" aria-label="Passer l\'échéance">⏭</button>' : ''}</td></tr>`).join('')}</tbody></table></div>`);
+    w.onclick = async e => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr) return; const cl = e.target.classList;
+      if (cl.contains('rm1')) { const rl = await run(() => call('rec_list')); const x = rl && rl.rows.find(y => y.id === tr.dataset.id); if (x) recModal(x, draw); }
+      else if (cl.contains('ce1')) { if (await run(() => call('rec_env_creer', { id: tr.dataset.id }))) { toast('Prévision créée : elle est maintenant comptée dans le solde prévisionnel.'); draw(); } }
+      else if (cl.contains('sk1') && await confirmBox(`Passer l'échéance du ${fd(tr.dataset.d)} sans créer de prévision ?`, 'Passer', false)) { if (await run(() => call('rec_sauter', { id: tr.dataset.id }))) { toast('Échéance passée.'); draw(); } }
+    };
+    slot.append(w);
+  }
+}
+
 RENDER.echCal = async main => {
   const cs = comptes().filter(c => c.actif);
   main.innerHTML = `<h3 style="margin-top:0">Calendrier des échéances</h3>
