@@ -171,7 +171,7 @@ a.lnk{color:var(--brand);cursor:pointer;text-decoration:underline}
 <div id="login">
   <form class="login-box" id="loginForm" autocomplete="on" onsubmit="return false" method="post" action="javascript:void(0)">
     <h1><svg class="logo" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle class="a" cx="16" cy="16" r="15"/><circle class="b" cx="16" cy="16" r="11.5"/><text x="16" y="16.5" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" font-family="Arial,sans-serif">€</text></svg> Comptio</h1>
-    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.14.0</span></p>
+    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.14.2</span></p>
     <label class="f"><span>Identifiant</span><input name="id" type="text" autocomplete="username" required></label>
     <label class="f" style="margin-top:10px"><span>Mot de passe</span><input name="pwd" type="password" autocomplete="current-password" required></label>
     <p class="err-msg" id="loginErr" role="alert"></p>
@@ -1766,7 +1766,11 @@ RENDER.prep = async main => {
   await draw();
 };
 function prepLignes(slot, lignes, byEnv, draw) {
-  if (!lignes.length) { slot.innerHTML = '<p class="small muted" style="margin:0">Aucune ligne.</p>'; return; }
+  if (!lignes.length) { slot.innerHTML = '<p class="small muted" style="margin:0">Aucune ligne.</p>' + (slot.dataset.k === 'salaire' ? '<p class="small muted" style="margin:6px 0 0">Aucun salaire trouvé : ajoutez une prévision de catégorie SALAIRE (bouton « + Prévision »), ou renseignez l\'estimation dans Échéances, Estimation du salaire.</p>' : ''); return; }
+  const estL = lignes.filter(l => l.type === 'est');
+  if (estL.length) slot.append(html(`<div class="tablewrap"><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th class="num">Montant</th><th></th></tr></thead><tbody>${estL.map(l => `<tr><td>${fd(l.date)}</td><td>${esc(l.libelle)} <span class="pill warn" title="Aucune ligne de salaire pour ce mois : c'est l'estimation de l'outil Salaire">estimation</span></td><td>${esc(l.categorie)}</td><td class="num">${eurC(l.montant)}</td><td class="act"><button class="btn sm" onclick="show('sal')">Ouvrir l'estimation du salaire</button></td></tr>`).join('')}</tbody></table></div>`));
+  const es = lignes.filter(l => l.estime);
+  if (es.length) slot.append(html(`<p class="small muted" style="margin:0 0 6px">Montant pas encore saisi : l'estimation de l'outil Salaire est retenue (${es.map(l => eur(l.montant)).join(' ; ')}).</p>`));
   const envL = lignes.filter(l => l.type === 'env').map(l => byEnv[l.id]).filter(Boolean), opL = lignes.filter(l => l.type === 'op'), recL = lignes.filter(l => l.type === 'rec');
   if (envL.length) slot.append(envTable(envL, draw));
   if (opL.length) slot.append(html(`<div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Date</th><th>Opération déjà saisie</th><th>Catégorie</th><th class="num">Montant</th><th>Pointage</th></tr></thead><tbody>${opL.map(l => `<tr><td>${fd(l.date)}</td><td>${esc(l.libelle)}</td><td>${esc(l.categorie)}</td><td class="num">${eurC(l.montant)}</td><td>${l.pointe ? '<span class="pill ok">pointée</span>' : '<span class="pill warn">NP</span>'}</td></tr>`).join('')}</tbody></table></div>`));
@@ -2272,7 +2276,7 @@ function envModal(e, reload) {
   f.elements.mode.addEventListener('change', updDest); updDest(); if (e.compte_dest) f.elements.compteDest.value = e.compte_dest;
   modal(e.id ? 'Modifier l\'enveloppe' : 'Nouvelle enveloppe', f, [{ label: 'Annuler', value: null }, { label: 'Enregistrer', cls: 'primary', action: async () => {
     if (!cat.get()) throw new Error('Choisissez une catégorie de la liste.');
-    const el = f.elements; await call('env_save', { id: e.id, date: el.date.value, montant: el.montant.value, libelle: el.libelle.value, compte: el.compte.value, categorie: cat.get(), note: el.note.value, mode: el.mode.value, compteDest: el.compteDest.value || undefined });
+    const el = f.elements; if (el.mode.value === 'Virement' && el.compteDest.value && num(el.montant.value) > 0) throw new Error('Un virement vers un autre compte sort du compte choisi : saisissez le montant en négatif (ex. -50). Pour une entrée d\'argent, créez la ligne sur le compte qui reçoit.'); await call('env_save', { id: e.id, date: el.date.value, montant: el.montant.value, libelle: el.libelle.value, compte: el.compte.value, categorie: cat.get(), note: el.note.value, mode: el.mode.value, compteDest: el.compteDest.value || undefined });
     toast('Enveloppe enregistrée.'); reload(); return true; } }]);
 }
 
@@ -2422,6 +2426,7 @@ function recModal(x, after) {
   btns.push({ label: 'Enregistrer', cls: 'primary', action: async () => {
     if (!cat.get()) throw new Error('Choisissez une catégorie de la liste.');
     const el = f.elements;
+    if (el.mode.value === 'Virement' && el.compteDest.value && el.sens.value === 'recette') throw new Error('Un virement vers un autre compte sort du compte choisi : le type doit être « Dépense ». Pour une entrée d\'argent, créez la ligne sur le compte qui reçoit.');
     await call('rec_save', { id: x.id, libelle: el.libelle.value, categorie: cat.get(), compte: el.compte.value, mode: el.mode.value, compteDest: el.compteDest.value || undefined, sens: el.sens.value, source_montant: el.source.value, montant: el.montant.value, periode_mois: el.periode_mois.value === 'autre' ? el.periodeN.value : el.periode_mois.value, prochaine: el.prochaine.value, fin: el.duree.value === 'date' ? el.fin.value : '', nb_restant: el.duree.value === 'nb' ? el.nb_restant.value : '', enveloppe: el.enveloppe.value, note: el.note.value, actif: el.actif ? el.actif.checked : true });
     toast('Récurrence enregistrée.'); if (after) after(); else show('rec'); return true; } });
   modal(x.id ? 'Modifier la récurrence' : 'Nouvelle récurrence', f, btns, true);
