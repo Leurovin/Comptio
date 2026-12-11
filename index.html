@@ -171,7 +171,7 @@ a.lnk{color:var(--brand);cursor:pointer;text-decoration:underline}
 <div id="login">
   <form class="login-box" id="loginForm" autocomplete="on" onsubmit="return false" method="post" action="javascript:void(0)">
     <h1><svg class="logo" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle class="a" cx="16" cy="16" r="15"/><circle class="b" cx="16" cy="16" r="11.5"/><text x="16" y="16.5" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" font-family="Arial,sans-serif">€</text></svg> Comptio</h1>
-    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.15.0</span></p>
+    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.16.0</span></p>
     <label class="f"><span>Identifiant</span><input name="id" type="text" autocomplete="username" required></label>
     <label class="f" style="margin-top:10px"><span>Mot de passe</span><input name="pwd" type="password" autocomplete="current-password" required></label>
     <p class="err-msg" id="loginErr" role="alert"></p>
@@ -1750,6 +1750,7 @@ RENDER.prep = async main => {
       <div class="card"><h3 style="margin-top:0">Dépenses de ${esc(mp)}</h3><div class="slot" data-k="depenses"></div></div>
       ${r.salaireSuivant.length ? `<p class="small muted">Le salaire de fin ${esc(mp)} (${r.salaireSuivant.map(l => fd(l.date) + ' : ' + eur(l.montant)).join(' ; ')}) n'est pas compté ici : il servira au mois suivant.</p>` : ''}`;
     ['salaire', 'recettes', 'depenses'].forEach(k => prepLignes($(`.slot[data-k="${k}"]`, body), r[k], byEnv, draw));
+    addGroupSelection(body, { mois: [{ lignes: r.salaire.concat(r.recettes, r.depenses) }] }, draw);
   };
   $('#pMois').onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { prepMois = e.target.value; draw(); } };
   $('#pPrev').onclick = () => { prepMois = moisAjout(prepMois, -1); $('#pMois').value = prepMois; draw(); };
@@ -1840,6 +1841,7 @@ function addGroupSelection(body, r, reload) {
     $('[data-a=repasser]', bar).hidden = !ne; $('[data-a=repasser]', bar).textContent = `Repasser en « pas encore générée » (${ne})`;
   };
   $$('.slot table', body).forEach(tb => {
+    if (!tb.querySelector('tbody tr[data-id]')) return;
     const isRec = /récurrence/.test((tb.querySelector('thead th:nth-child(2)') || {}).textContent || '');
     const head = tb.querySelector('thead tr'); head.insertAdjacentHTML('afterbegin', '<th class="ck"><input type="checkbox" class="ga" aria-label="Tout sélectionner" title="Tout sélectionner dans ce tableau"></th>');
     $$('tbody tr', tb).forEach(tr => {
