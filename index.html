@@ -171,7 +171,7 @@ a.lnk{color:var(--brand);cursor:pointer;text-decoration:underline}
 <div id="login">
   <form class="login-box" id="loginForm" autocomplete="on" onsubmit="return false" method="post" action="javascript:void(0)">
     <h1><svg class="logo" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle class="a" cx="16" cy="16" r="15"/><circle class="b" cx="16" cy="16" r="11.5"/><text x="16" y="16.5" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" font-family="Arial,sans-serif">€</text></svg> Comptio</h1>
-    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.14.2</span></p>
+    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.15.0</span></p>
     <label class="f"><span>Identifiant</span><input name="id" type="text" autocomplete="username" required></label>
     <label class="f" style="margin-top:10px"><span>Mot de passe</span><input name="pwd" type="password" autocomplete="current-password" required></label>
     <p class="err-msg" id="loginErr" role="alert"></p>
@@ -1745,7 +1745,6 @@ RENDER.prep = async main => {
       <div class="tile"><div class="k">Recettes de ${esc(mp)} (sans salaire)</div><div class="v">${eurC(r.tot.recettes)}</div></div>
       <div class="tile"><div class="k">Dépenses de ${esc(mp)}</div><div class="v">${eurC(r.tot.depenses)}</div>${r.sansMontant ? `<div class="small muted">+ ${r.sansMontant} sans montant</div>` : ''}</div>
       <div class="tile sel"><div class="k">Reste du mois (salaire + recettes − dépenses)</div><div class="v">${eurC(r.tot.net)}</div></div></div>
-      <p class="small muted" style="margin:8px 0">Solde prévu de ${esc(r.compte.nom)} au ${fd(r.salaireAu)} (salaire inclus) : <b>${eurC(r.soldes.finPrecedent)}</b> · au ${fd(r.au)}, sans le salaire de fin ${esc(mp)} : <b>${eurC(r.soldes.finMoisSansSalaire)}</b> (d'après les opérations et prévisions déjà créées ; les récurrences pas encore générées ne sont pas comptées).</p>
       <div class="card"><h3 style="margin-top:0">Salaire de fin ${esc(mprec)}</h3><div class="slot" data-k="salaire"></div></div>
       <div class="card"><h3 style="margin-top:0">Recettes de ${esc(mp)} <span class="small muted">(sans le salaire)</span></h3><div class="slot" data-k="recettes"></div></div>
       <div class="card"><h3 style="margin-top:0">Dépenses de ${esc(mp)}</h3><div class="slot" data-k="depenses"></div></div>
@@ -2224,13 +2223,17 @@ function envTable(list, reload) {
       <td class="num">${e.montant_initial === null ? '<span class="pill warn">?</span>' : eurC(e.montant_initial)}</td>
       <td class="num">${e.reste === null ? '—' : eurC(e.reste)}${e.montant_initial ? `<div class="bar"><i class="${(e.montant_initial >= 0 ? e.reste < 0 : e.reste > 0) ? 'over' : ''}" style="width:${pct}%"></i></div>` : ''}</td>
       <td><span class="pill ${e.statut === 'ouverte' ? 'ok' : e.statut === 'clôturée' ? '' : 'warn'}">${esc(e.statut)}</span></td>
-      <td class="act">${e.statut !== 'clôturée' ? '<button class="btn sm ico sp" title="Dépenser : la dépense a eu lieu" aria-label="Dépenser">💶</button>' : ''}<button class="btn sm ico ed" title="Modifier" aria-label="Modifier">✏️</button>${e.statut === 'clôturée' ? '<button class="btn sm ico ro" title="Rouvrir" aria-label="Rouvrir">↩️</button>' : e.statut === 'ouverte' ? '<button class="btn sm ico cl" title="Clôturer : la prévision est terminée" aria-label="Clôturer">✔️</button>' : '<button class="btn sm ico cl primary" title="Valider (clôturer) : elle disparaît de la liste à traiter et n\'est plus comptée dans le solde" aria-label="Valider">✅</button>'}${e.statut === 'à traiter manuellement' ? '<button class="btn sm ico kp" title="Garder en prévision : elle reste comptée dans le solde et disparaît de la liste à traiter" aria-label="Garder">📌</button>' : ''}<button class="btn sm ico rm" title="Supprimer l'enveloppe" aria-label="Supprimer">🗑</button></td></tr>`;
+      <td class="act">${e.statut !== 'clôturée' ? '<button class="btn sm ico sp" title="Dépenser : la dépense a eu lieu" aria-label="Dépenser">💶</button>' : ''}<button class="btn sm ico ed" title="Modifier l'enveloppe (ce mois seulement)" aria-label="Modifier l'enveloppe">✏️</button>${/Récurrence REC-\d+/.test(e.note || '') ? '<button class="btn sm ico rr" title="Modifier la récurrence (tous les mois à venir)" aria-label="Modifier la récurrence">🔁</button>' : ''}${e.statut === 'clôturée' ? '<button class="btn sm ico ro" title="Rouvrir" aria-label="Rouvrir">↩️</button>' : e.statut === 'ouverte' ? '<button class="btn sm ico cl" title="Clôturer : la prévision est terminée" aria-label="Clôturer">✔️</button>' : '<button class="btn sm ico cl primary" title="Valider (clôturer) : elle disparaît de la liste à traiter et n\'est plus comptée dans le solde" aria-label="Valider">✅</button>'}${e.statut === 'à traiter manuellement' ? '<button class="btn sm ico kp" title="Garder en prévision : elle reste comptée dans le solde et disparaît de la liste à traiter" aria-label="Garder">📌</button>' : ''}<button class="btn sm ico rm" title="Supprimer l'enveloppe" aria-label="Supprimer">🗑</button></td></tr>`;
     }).join('') || '<tr><td colspan="8" class="empty">Aucune enveloppe.</td></tr>'}</tbody></table></div>`);
   const byId = {}; list.forEach(e => byId[e.id] = e);
   wrap.onclick = async ev => {
     const tr = ev.target.closest('tr[data-id]'); if (!tr) return; const e = byId[tr.dataset.id], c = ev.target.classList;
     if (c.contains('sp')) spendModal(e, reload);
     else if (c.contains('ed')) envModal(e, reload);
+    else if (c.contains('rr')) {
+      const m = /Récurrence (REC-\d+)/.exec(e.note || ''); const rl = await run(() => call('rec_list')); const x = rl && m && rl.rows.find(y => y.id === m[1]);
+      if (x) recModal(x, reload); else toast('Récurrence introuvable (supprimée ?).');
+    }
     else if (c.contains('cl')) closeModal(e, reload);
     else if (c.contains('rm')) {
       if (await confirmBox(`Supprimer l'enveloppe « ${esc(e.libelle)} » (reste ${eur(e.reste)}) ? Les opérations déjà saisies depuis elle sont conservées.`, 'Supprimer')) {
