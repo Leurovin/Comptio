@@ -171,7 +171,7 @@ a.lnk{color:var(--brand);cursor:pointer;text-decoration:underline}
 <div id="login">
   <form class="login-box" id="loginForm" autocomplete="on" onsubmit="return false" method="post" action="javascript:void(0)">
     <h1><svg class="logo" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle class="a" cx="16" cy="16" r="15"/><circle class="b" cx="16" cy="16" r="11.5"/><text x="16" y="16.5" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" font-family="Arial,sans-serif">€</text></svg> Comptio</h1>
-    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.16.0</span></p>
+    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.17.0</span></p>
     <label class="f"><span>Identifiant</span><input name="id" type="text" autocomplete="username" required></label>
     <label class="f" style="margin-top:10px"><span>Mot de passe</span><input name="pwd" type="password" autocomplete="current-password" required></label>
     <p class="err-msg" id="loginErr" role="alert"></p>
@@ -1230,7 +1230,14 @@ const rapIds = t => (t.dataset.ids || t.dataset.id || '').split(',').filter(Bool
 /* Prévisions (enveloppes) proposées au pointage : celles dont la date est passée, et toutes si la case est cochée */
 function rapEnvLignes(envs, today) {
   const l = (envs || []).filter(e => rapAvenir || e.date <= today);
-  return l.map(e => `<tr data-env="${esc(e.id)}" data-m="${e.reste}" data-mode="${esc(e.mode)}" style="background:#fff8ea"><td class="ck"><input type="checkbox" class="s" aria-label="Pointer la prévision"></td><td>${fd(e.date)}</td><td>${esc(e.libelle)} <span class="pill warn" title="Prévision (enveloppe) : la pointer enregistre la dépense au montant restant, déjà pointée">enveloppe</span>${e.mode ? '' : ` <select class="em" title="Mode de règlement de la dépense">${modeOpts('CB')}</select>`}</td><td>${esc(e.categorie)}</td><td class="num">${eurC(e.reste)}</td></tr>`).join('');
+  return l.map(e => {
+    const sans = e.montant_initial === null || e.montant_initial === undefined, rec = !sans && e.reste > 0;
+    const tip = sans ? 'Prévision sans montant : saisissez le montant reçu ou payé, puis pointez : l\'opération est enregistrée déjà pointée' : rec ? 'Prévision de recette : la pointer enregistre la recette au montant restant, déjà pointée' : 'Prévision (enveloppe) : la pointer enregistre la dépense au montant restant, déjà pointée';
+    const md = e.mode ? '' : ` <select class="em" title="Mode de règlement">${modeOpts(sans || rec ? 'Virement' : 'CB')}</select>`;
+    const sens = sans ? ' <select class="es" title="Recette ou dépense"><option value="recette">Recette</option><option value="depense">Dépense</option></select>' : '';
+    const mt = sans ? '<input class="ea" inputmode="decimal" placeholder="Montant" style="width:110px;text-align:right" aria-label="Montant">' : eurC(e.reste);
+    return `<tr data-env="${esc(e.id)}" data-m="${sans ? 0 : e.reste}" data-mode="${esc(e.mode)}" ${sans ? 'data-sans="1"' : ''} style="background:#fff8ea"><td class="ck"><input type="checkbox" class="s" aria-label="Pointer la prévision"></td><td>${fd(e.date)}</td><td>${esc(e.libelle)} <span class="pill warn" title="${esc(tip)}">enveloppe</span>${sens}${md}</td><td>${esc(e.categorie)}</td><td class="num">${mt}</td></tr>`;
+  }).join('');
 }
 /* Tickets ventilés : les lignes d'un même ticket (même code de groupe) sont présentées ensemble, avec une seule case : le relevé de la banque n'affiche que le total */
 function rapGroupes(rows) {
@@ -1294,7 +1301,8 @@ RENDER.rappro = async main => {
       rapLignes(rapGroupes(r.pointesRecents), 'pt') || '<tr><td class="empty">Aucune.</td></tr>'}</tbody></table></div></div>`;
   const sel = () => $$('.s:checked', body).map(x => x.closest('tr'));
   const simu = () => {
-    const rows = sel(), tot = rows.reduce((a, t) => a + Number(t.dataset.m), 0);
+    const mtLigne = t => t.dataset.sans ? (num(($('.ea', t) || {}).value || '') || 0) * (($('.es', t) || {}).value === 'depense' ? -1 : 1) : Number(t.dataset.m);
+    const rows = sel(), tot = rows.reduce((a, t) => a + mtLigne(t), 0);
     const nb = rows.reduce((a, t) => a + (t.dataset.env ? 1 : rapIds(t).length), 0);
     $('#ptSel', body).disabled = !rows.length; $('#ptSel', body).textContent = rows.length ? `Pointer la sélection (${nb})` : 'Pointer la sélection';
     const b = $('#sb', body).value.trim();
@@ -1302,6 +1310,7 @@ RENDER.rappro = async main => {
   };
   body.addEventListener('change', e => { if (e.target.id === 'all') { $$('.s', body).forEach(x => x.checked = e.target.checked); } simu(); });
   $('#sb', body).addEventListener('input', simu);
+  body.addEventListener('input', e => { if (e.target.classList.contains('ea')) simu(); });
   csvImport($('#csvCard', body), c);
   const nouveau = (titre, fn) => { const box = document.createElement('div'); fn(box, { compte: c.id }); modal(titre, box, [{ label: 'Fermer', value: true }], true).then(() => show('rappro')); };
   $('#rNewOp', body).onclick = () => nouveau('Nouvelle opération sur ' + c.nom, formOp);
@@ -1316,7 +1325,9 @@ RENDER.rappro = async main => {
     for (const t of envs) {
       const e = (r.enveloppes || []).find(x => x.id === t.dataset.env), md = t.dataset.mode || ($('.em', t) ? $('.em', t).value : '');
       if (!e) continue;
-      const ok = await run(() => call('env_spend', { id: e.id, date: e.date, montant: Math.abs(e.reste), mode: md, compteDest: e.compte_dest || undefined, pointe: true }));
+      const sans = !!t.dataset.sans, mt = sans ? $('.ea', t).value.trim() : Math.abs(e.reste);
+      if (sans && (mt === '' || !num(mt))) { toast('Saisissez le montant de « ' + e.libelle + ' » avant de pointer.'); return; }
+      const ok = await run(() => call('env_spend', { id: e.id, date: e.date, montant: mt, sens: sans ? $('.es', t).value : undefined, mode: md, compteDest: e.compte_dest || undefined, pointe: true }));
       if (!ok) { show('rappro'); return; }
       nbE++;
     }
