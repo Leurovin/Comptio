@@ -171,7 +171,7 @@ a.lnk{color:var(--brand);cursor:pointer;text-decoration:underline}
 <div id="login">
   <form class="login-box" id="loginForm" autocomplete="on" onsubmit="return false" method="post" action="javascript:void(0)">
     <h1><svg class="logo" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle class="a" cx="16" cy="16" r="15"/><circle class="b" cx="16" cy="16" r="11.5"/><text x="16" y="16.5" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" font-family="Arial,sans-serif">€</text></svg> Comptio</h1>
-    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.17.0</span></p>
+    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.17.1</span></p>
     <label class="f"><span>Identifiant</span><input name="id" type="text" autocomplete="username" required></label>
     <label class="f" style="margin-top:10px"><span>Mot de passe</span><input name="pwd" type="password" autocomplete="current-password" required></label>
     <p class="err-msg" id="loginErr" role="alert"></p>
@@ -1086,9 +1086,17 @@ function filtresSave() {
   try {
     const m = { F: Object.assign({}, F, { page: 1 }), C, catQ }; LS.set('comptio_filtres', m);
     clearTimeout(filtresTm);
-    filtresTm = setTimeout(() => { try { const js = JSON.stringify(m); if (js !== filtresLast && !OFF.down) { filtresLast = js; savePref('filtres', JSON.parse(js)); } } catch (x) { /* rien */ } }, 1500);
+    filtresPend = m; filtresTm = setTimeout(filtresFlush, 800);
   } catch (x) { /* rien */ }
 }
+let filtresPend = null;
+/** Envoie tout de suite les filtres au serveur (appelé aussi quand on quitte ou masque la page, pour ne rien perdre). */
+function filtresFlush() {
+  clearTimeout(filtresTm);
+  try { if (!filtresPend) return; const js = JSON.stringify(filtresPend); filtresPend = null; if (js !== filtresLast && !OFF.down) { filtresLast = js; savePref('filtres', JSON.parse(js)); } } catch (x) { /* rien */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') filtresFlush(); });
+window.addEventListener('pagehide', filtresFlush);
 function filtresLoad(src) {
   const m = src || LS.get('comptio_filtres'); if (!m) return;
   F.categories.length = 0; C.categories.length = 0;
