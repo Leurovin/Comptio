@@ -171,7 +171,7 @@ a.lnk{color:var(--brand);cursor:pointer;text-decoration:underline}
 <div id="login">
   <form class="login-box" id="loginForm" autocomplete="on" onsubmit="return false" method="post" action="javascript:void(0)">
     <h1><svg class="logo" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle class="a" cx="16" cy="16" r="15"/><circle class="b" cx="16" cy="16" r="11.5"/><text x="16" y="16.5" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" font-family="Arial,sans-serif">€</text></svg> Comptio</h1>
-    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.17.1</span></p>
+    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.18.1</span></p>
     <label class="f"><span>Identifiant</span><input name="id" type="text" autocomplete="username" required></label>
     <label class="f" style="margin-top:10px"><span>Mot de passe</span><input name="pwd" type="password" autocomplete="current-password" required></label>
     <p class="err-msg" id="loginErr" role="alert"></p>
@@ -518,7 +518,11 @@ async function refreshBoot() {
   S.boot = await call('bootstrap'); S.admin = !!S.boot.admin; renderHeader(); FAST.bootDirty = false; FAST.bootT = Date.now();
 }
 /** Mémorise un choix de l'utilisateur côté serveur (retrouvé à la prochaine session). */
-function savePref(key, val) { S.prefs = S.prefs || {}; S.prefs[key] = val; call('prefs_set', { cle: key, valeur: val }).catch(() => {}); }
+function savePref(key, val) {
+  S.prefs = S.prefs || {}; S.prefs[key] = val;
+  try { const k = cacheKey('prefs_get', {}); OFF.cache[k] = { t: Date.now(), v: S.prefs }; FAST.fresh[k] = { t: Date.now(), v: S.prefs }; clearTimeout(cacheTm); cacheTm = setTimeout(saveCache, 1500); } catch (x) { /* rien */ }   // la copie locale suit toujours la dernière valeur enregistrée
+  call('prefs_set', { cle: key, valeur: val }).catch(() => { toast('Choix mémorisé non enregistré sur le serveur : réessayez.', 'err'); });
+}
 const comptes = () => S.boot.comptes;
 const compteNom = id => { const c = comptes().find(x => x.id === id); return c ? c.nom : id; };
 const catsActives = () => S.boot.categories.filter(c => c.actif !== 'Non');
@@ -638,7 +642,9 @@ function showLogin(msg) {
 }
 async function enterApp() {
   try { await refreshBoot(); } catch (x) { return (x && x.message) || 'Impossible de charger les données (réponse vide du serveur).'; }
-  try { S.prefs = await call('prefs_get'); } catch (x) { S.prefs = {}; }
+  /* Les choix mémorisés sont lus directement sur le serveur (jamais depuis la copie gardée sur l'appareil, qui peut être périmée) */
+  try { S.prefs = await callRetry('prefs_get', {}, true); const k = cacheKey('prefs_get', {}); OFF.cache[k] = { t: Date.now(), v: S.prefs }; FAST.fresh[k] = { t: Date.now(), v: S.prefs }; clearTimeout(cacheTm); cacheTm = setTimeout(saveCache, 1500); }
+  catch (x) { try { S.prefs = await call('prefs_get'); } catch (y) { S.prefs = {}; } }
   if (S.prefs && S.prefs.filtres && S.prefs.filtres.F) { try { filtresLoad(S.prefs.filtres); filtresLast = JSON.stringify(S.prefs.filtres); LS.set('comptio_filtres', S.prefs.filtres); } catch (x) { /* rien */ } }
   $('#login').hidden = true; $('#pinBox').hidden = true; $('#app').hidden = false; S.tab = 'home';
   try {
