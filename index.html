@@ -171,7 +171,7 @@ a.lnk{color:var(--brand);cursor:pointer;text-decoration:underline}
 <div id="login">
   <form class="login-box" id="loginForm" autocomplete="on" onsubmit="return false" method="post" action="javascript:void(0)">
     <h1><svg class="logo" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle class="a" cx="16" cy="16" r="15"/><circle class="b" cx="16" cy="16" r="11.5"/><text x="16" y="16.5" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" font-family="Arial,sans-serif">€</text></svg> Comptio</h1>
-    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.19.0</span></p>
+    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.20.0</span></p>
     <label class="f"><span>Identifiant</span><input name="id" type="text" autocomplete="username" required></label>
     <label class="f" style="margin-top:10px"><span>Mot de passe</span><input name="pwd" type="password" autocomplete="current-password" required></label>
     <p class="err-msg" id="loginErr" role="alert"></p>
@@ -1059,6 +1059,22 @@ function wireSpend(f, getEnv) {
   ['arrondi', 'montant', 'sens', 'id'].forEach(n => { if (el[n]) el[n].addEventListener(n === 'montant' ? 'input' : 'change', arr); }); arr();
   el.mode.addEventListener('change', upd); fill(); return fill;
 }
+/* ---- Marques (pense-bêtes) sur les opérations et les enveloppes ---- */
+const MARQUES = [['verifier', '⚠️', 'À vérifier'], ['virement', '💸', 'Virement à faire'], ['rembourse', '🔁', 'Remboursement à vérifier'], ['autre', '📌', 'Autre rappel']];
+(() => { const st = document.createElement('style'); st.textContent = 'tr.mq-verifier>td{background:#fff1b8!important}tr.mq-virement>td{background:#d6e9ff!important}tr.mq-rembourse>td{background:#e6d9ff!important}tr.mq-autre>td{background:#ffdede!important}.btn.mq.off{opacity:.35}'; document.head.append(st); })();
+const marqueDef = m => MARQUES.find(x => x[0] === m);
+const marqueCls = o => (o && o.marque && marqueDef(o.marque)) ? ' mq-' + o.marque : '';
+const marqueTip = o => o.marque && marqueDef(o.marque) ? marqueDef(o.marque)[2] + (o.marque_note ? ' : ' + o.marque_note : '') + ' (cliquer pour modifier)' : 'Marquer cette ligne (à vérifier, virement à faire…)';
+const marqueBtn = o => `<button class="btn sm ico mq ${o.marque && marqueDef(o.marque) ? '' : 'off'}" title="${esc(marqueTip(o))}" aria-label="Marquer la ligne">${o.marque && marqueDef(o.marque) ? marqueDef(o.marque)[1] : '⚑'}</button>`;
+const marqueNote = o => o.marque && o.marque_note ? `<div class="small muted">${(marqueDef(o.marque) || [0, ''])[1]} ${esc(o.marque_note)}</div>` : '';
+async function marqueModal(cible, o, done) {
+  const cur = marqueDef(o.marque) ? o.marque : '';
+  const f = html(`<form onsubmit="return false"><div style="display:grid;gap:6px;margin-bottom:10px">${[['', '', 'Aucune marque']].concat(MARQUES).map(([v, i, l]) => `<label class="chk"><input type="radio" name="mq" value="${v}" ${v === cur ? 'checked' : ''}> ${i} ${esc(l)}</label>`).join('')}</div>
+    ${field('Note (facultative)', `<input name="note" maxlength="200" value="${esc(o.marque_note || '')}" placeholder="ex. attendre le remboursement de la mutuelle">`)}</form>`);
+  await modal('Marquer la ligne', f, [{ label: 'Annuler', value: null }, { label: 'Enregistrer', cls: 'primary', action: async () => {
+    const m = (f.querySelector('input[name=mq]:checked') || {}).value || '';
+    await call('marque_set', { cible, id: o.id, marque: m, note: f.elements.note.value }); toast(m ? 'Ligne marquée.' : 'Marque retirée.'); if (done) await done(); return true; } }]);
+}
 /** Dépense supérieure au reste de l'enveloppe : on demande confirmation ; l'opération est alors enregistrée pour son montant réel et l'enveloppe est soldée (0 €). */
 async function depassementOk(env, montant) {
   if (!env || env.montant_initial === null || env.montant_initial === undefined || env.reste === null || env.reste === undefined) return true;
@@ -1094,7 +1110,7 @@ async function formEnv(body) {
 }
 
 /* ====================== Opérations ====================== */
-const F = { texte: '', dateFrom: '', dateTo: '', compte: '', mode: '', sens: '', pointe: '', transfert: '', categories: [], page: 1, avecEnv: true };
+const F = { texte: '', dateFrom: '', dateTo: '', compte: '', mode: '', sens: '', pointe: '', transfert: '', marque: '', categories: [], page: 1, avecEnv: true };
 /* Les critères des recherches (Opérations, Calculs, Catégories) sont mémorisés d'une session à l'autre */
 /* Mémorisation des filtres : sur l'appareil (immédiat) et dans les préférences du compte (retrouvés sur n'importe quel appareil ou après un nettoyage du navigateur) */
 let filtresTm = null, filtresLast = '';
@@ -1129,6 +1145,7 @@ RENDER.ops = async main => {
     ${field('Mode', `<select id="fm">${modeOpts(F.mode, true)}</select>`)}
     ${field('Sens', `<select id="fs">${optsHtml([['', 'Tous'], ['depenses', 'Dépenses'], ['recettes', 'Recettes']], F.sens)}</select>`)}
     ${field('Pointage', `<select id="fp">${optsHtml([['', 'Tous'], ['oui', 'Pointées'], ['non', 'Non pointées (NP)']], F.pointe)}</select>`)}
+    ${field('Marque', `<select id="fk">${optsHtml([['', 'Toutes'], ['oui', 'Marquées (toutes)']].concat(MARQUES.map(m => [m[0], m[1] + ' ' + m[2]]), [['non', 'Non marquées']]), F.marque)}</select>`)}
     ${field('Virements internes', `<select id="ft">${optsHtml([['', 'Inclus'], ['non', 'Exclus'], ['oui', 'Seulement']], F.transfert)}</select>`)}
     <label class="f"><span>Catégories</span><div id="fcat"></div></label></div>
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="fenv" ${F.avecEnv ? 'checked' : ''}> Afficher les enveloppes (prévisions) avec les opérations</label>
@@ -1136,13 +1153,13 @@ RENDER.ops = async main => {
     <div id="opsRes"></div>`;
   const cm = catMulti(F.categories, () => { F.page = 1; load(); }); $('#fcat').append(cm);
   let tm;
-  const read = () => { F.texte = $('#fq').value; F.dateFrom = $('#fd1').value; F.dateTo = $('#fd2').value; F.compte = $('#fc').value; F.mode = $('#fm').value; F.sens = $('#fs').value; F.pointe = $('#fp').value; F.transfert = $('#ft').value; F.page = 1; syncGSearch(); };
-  $$('#fd1,#fd2,#fc,#fm,#fs,#fp,#ft').forEach(i => i.addEventListener('change', () => { read(); clearTimeout(tm); tm = setTimeout(load, 250); }));
+  const read = () => { F.texte = $('#fq').value; F.dateFrom = $('#fd1').value; F.dateTo = $('#fd2').value; F.compte = $('#fc').value; F.mode = $('#fm').value; F.sens = $('#fs').value; F.pointe = $('#fp').value; F.transfert = $('#ft').value; F.marque = $('#fk').value; F.page = 1; syncGSearch(); };
+  $$('#fd1,#fd2,#fc,#fm,#fs,#fp,#ft,#fk').forEach(i => i.addEventListener('change', () => { read(); clearTimeout(tm); tm = setTimeout(load, 250); }));
   /* Le texte n'est cherché qu'au clic sur « Rechercher » ou à la touche Entrée */
   const goSearch = () => { read(); clearTimeout(tm); load(); };
   $('#fgo').onclick = goSearch; $('#fq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); goSearch(); } });
   $('#fenv').addEventListener('change', e => { F.avecEnv = e.target.checked; F.page = 1; load(); });
-  $('#fclear').onclick = () => { Object.assign(F, { texte: '', dateFrom: '', dateTo: '', compte: '', mode: '', sens: '', pointe: '', transfert: '', page: 1 }); F.categories.length = 0; show('ops'); };
+  $('#fclear').onclick = () => { Object.assign(F, { texte: '', dateFrom: '', dateTo: '', compte: '', mode: '', sens: '', pointe: '', transfert: '', marque: '', page: 1 }); F.categories.length = 0; show('ops'); };
   $('#fadd2').onclick = () => show('saisie');
   $('#fexp').onclick = exportOps;
   $('#fback').onclick = backToEcheances;
@@ -1152,24 +1169,28 @@ async function load() {
   const box = $('#opsRes'); if (!box) return; filtresSave();
   const r = await run(() => call('ops_search', Object.assign({}, F, { pageSize: 100 })));
   if (!r) return;
-  const unf = !F.texte && !F.dateFrom && !F.dateTo && !F.mode && !F.sens && !F.pointe && !F.transfert && !F.categories.length;
+  const unf = !F.texte && !F.dateFrom && !F.dateTo && !F.mode && !F.sens && !F.pointe && !F.transfert && !F.marque && !F.categories.length;
   const ca = unf && F.compte ? comptes().find(c => c.id === F.compte) : null;
   box.innerHTML = `<div class="row small" style="margin-bottom:6px;justify-content:space-between"><span>${r.total} ligne(s)${r.nbEnv ? ` dont ${r.nbEnv} enveloppe(s)` : ''}</span><span title="Total des montants des lignes affichées (hors solde d'ouverture du compte)">Somme des lignes : <b>${eurC(r.somme)}</b></span></div>
     ${ca ? `<div class="card" style="padding:10px 14px"><div class="small"><b>Solde de ${esc(ca.nom)} avec enveloppes : <span style="font-size:1.15em">${eurC(ca.previsionnel)}</span></b>
       <span class="muted"> · solde des opérations ${eurC(ca.soldeJournal)} (ouverture ${eur(ca.ouverture)} + opérations ${eurC(Math.round((ca.soldeJournal - ca.ouverture) * 100) / 100)}) · dont pointé ${eur(ca.soldePointe)} et non pointé ${eurC(ca.np)}</span></div></div>`
       : '<p class="small muted" style="margin:0 0 6px">La « somme » ne compte que les lignes affichées : elle n\'inclut pas le solde d\'ouverture du compte. Filtre sur un seul compte, sans autre critère, pour voir son solde complet.</p>'}
-    <div class="tablewrap"><table><thead><tr><th class="ck" title="Pointé">✓</th><th>Date</th><th>Tiers et libellé</th><th>Catégorie</th><th>Compte</th><th>Mode</th><th class="num">Montant</th>${r.avecSolde ? '<th class="num" title="Solde du compte après cette ligne (ouverture + opérations + prévisions jusqu\'à cette date)">Solde</th>' : ''}<th>Lien</th><th></th></tr></thead><tbody>${
-      r.rows.map(o => o.enveloppeLigne ? `<tr class="np" data-env="${esc(o.id)}"><td class="ck"></td><td>${fd(o.date)}</td><td>${esc(o.libelle)}</td><td>${esc(o.categorie)}</td><td>${esc(o.compte)}</td><td>${esc(o.mode)}</td>
+    <div class="tablewrap"><table><thead><tr><th class="ck" title="Pointé">✓</th><th class="ck" title="Marque (pense-bête)">⚑</th><th>Date</th><th>Tiers et libellé</th><th>Catégorie</th><th>Compte</th><th>Mode</th><th class="num">Montant</th>${r.avecSolde ? '<th class="num" title="Solde du compte après cette ligne (ouverture + opérations + prévisions jusqu\'à cette date)">Solde</th>' : ''}<th>Lien</th><th></th></tr></thead><tbody>${
+      r.rows.map(o => o.enveloppeLigne ? `<tr class="np${marqueCls(o)}" data-env="${esc(o.id)}"><td class="ck"></td><td class="ck">${marqueBtn(o)}</td><td>${fd(o.date)}</td><td>${esc(o.libelle)}${marqueNote(o)}</td><td>${esc(o.categorie)}</td><td>${esc(o.compte)}</td><td>${esc(o.mode)}</td>
         <td class="num">${eurC(o.montant)}</td>${r.avecSolde ? `<td class="num"><b>${eurC(o.solde)}</b></td>` : ''}<td class="small"><span class="pill warn" title="Prévision comptée dans le solde prévisionnel">enveloppe</span></td><td class="act"><button class="btn sm ico sp" title="Dépenser : la dépense a eu lieu" aria-label="Dépenser">💶</button><button class="btn sm ico eed" title="Modifier" aria-label="Modifier">✏️</button><button class="btn sm ico ecl" title="Clôturer : terminer cette prévision, elle n'est plus comptée" aria-label="Clôturer">✔️</button><button class="btn sm ico erm" title="Supprimer la prévision" aria-label="Supprimer">🗑</button></td></tr>`
-        : `<tr class="${o.pointe ? '' : 'np'}" data-id="${esc(o.id)}"><td class="ck"><input type="checkbox" class="pt" ${o.pointe ? 'checked' : ''} aria-label="Pointé"></td>
-        <td>${fd(o.date)}</td><td>${esc(o.libelle)}${o.envLibelle && o.envLibelle !== o.libelle ? `<div class="small muted">enveloppe : ${esc(o.envLibelle)}</div>` : ''}${o.a_controler ? ' <span class="pill warn" title="Mode de paiement à vérifier">à contrôler</span>' : ''}</td><td>${esc(o.categorie)}</td><td>${esc(o.compte)}</td><td>${esc(o.mode)}</td>
+        : `<tr class="${o.pointe ? '' : 'np'}${marqueCls(o)}" data-id="${esc(o.id)}"><td class="ck"><input type="checkbox" class="pt" ${o.pointe ? 'checked' : ''} aria-label="Pointé"></td><td class="ck">${marqueBtn(o)}</td>
+        <td>${fd(o.date)}</td><td>${esc(o.libelle)}${marqueNote(o)}${o.envLibelle && o.envLibelle !== o.libelle ? `<div class="small muted">enveloppe : ${esc(o.envLibelle)}</div>` : ''}${o.a_controler ? ' <span class="pill warn" title="Mode de paiement à vérifier">à contrôler</span>' : ''}</td><td>${esc(o.categorie)}</td><td>${esc(o.compte)}</td><td>${esc(o.mode)}</td>
         <td class="num">${eurC(o.montant)}</td>${r.avecSolde ? `<td class="num"><b>${eurC(o.solde)}</b></td>` : ''}<td class="small" style="white-space:nowrap">${o.groupe ? `<a class="lnk" data-g="${esc(o.groupe)}">${esc(o.groupe)}</a> ` : ''}${o.transfert ? `<span class="muted">${esc(o.transfert)}</span>` : ''}${o.enveloppe ? `<span class="muted">${esc(o.enveloppe)}</span>` : ''}</td>
         <td class="act"><button class="btn sm ico ed" title="Modifier" aria-label="Modifier">✏️</button><button class="btn sm ico del" title="Supprimer" aria-label="Supprimer">🗑</button></td></tr>`).join('') ||
-      `<tr><td colspan="${r.avecSolde ? 10 : 9}" class="empty">Aucune opération.</td></tr>`}</tbody></table></div>
+      `<tr><td colspan="${r.avecSolde ? 11 : 10}" class="empty">Aucune opération.</td></tr>`}</tbody></table></div>
     <div class="row" style="margin-top:10px;align-items:center;justify-content:center"><button class="btn sm" id="pp" ${r.page <= 1 ? 'disabled' : ''}>← Précédent</button><span class="small">Page ${r.page} / ${r.pages}</span><button class="btn sm" id="pn" ${r.page >= r.pages ? 'disabled' : ''}>Suivant →</button></div>`;
   const byId = {}; r.rows.forEach(o => byId[o.id] = o);
   box.onclick = async e => {
     const te = e.target.closest('tr[data-env]');
+    if (e.target.closest('.mq')) {
+      const tm = e.target.closest('tr[data-env], tr[data-id]'); if (!tm) return; const env = !!tm.dataset.env, o = byId[env ? tm.dataset.env : tm.dataset.id];
+      if (o) marqueModal(env ? 'env' : 'op', o, load); return;
+    }
     if (te) {
       const ev = (await run(() => call('env_list', {}))); const en = ev && ev.find(x => x.id === te.dataset.env); if (!en) return;
       if (e.target.classList.contains('sp')) spendModal(en, load); else if (e.target.classList.contains('eed')) envModal(en, load);
@@ -2256,15 +2277,16 @@ function envTable(list, reload) {
   const wrap = html(`<div class="tablewrap"><table><thead><tr><th>Date</th><th>Tiers et libellé</th><th>Catégorie</th><th>Compte</th><th class="num">Alloué</th><th class="num">Reste</th><th>Statut</th><th></th></tr></thead><tbody>${
     list.map(e => {
       const pct = e.montant_initial ? Math.max(0, Math.min(100, (e.reste / e.montant_initial) * 100)) : 0;
-      return `<tr data-id="${esc(e.id)}"><td>${fd(e.date)}</td><td>${esc(e.libelle)}${e.libelle_origine ? `<div class="small muted">libellé d'origine : ${esc(e.libelle_origine)}</div>` : ''}${e.mode ? `<div class="small muted">${esc(e.mode)}${e.compte_dest ? ' vers ' + esc(compteNom(e.compte_dest)) : ''}</div>` : ''}${e.note ? `<div class="small muted">${esc(e.note)}</div>` : ''}</td><td>${esc(e.categorie)}</td><td>${esc(e.compte)}</td>
+      return `<tr data-id="${esc(e.id)}" class="${marqueCls(e).trim()}"><td>${fd(e.date)}</td><td>${esc(e.libelle)}${marqueNote(e)}${e.libelle_origine ? `<div class="small muted">libellé d'origine : ${esc(e.libelle_origine)}</div>` : ''}${e.mode ? `<div class="small muted">${esc(e.mode)}${e.compte_dest ? ' vers ' + esc(compteNom(e.compte_dest)) : ''}</div>` : ''}${e.note ? `<div class="small muted">${esc(e.note)}</div>` : ''}</td><td>${esc(e.categorie)}</td><td>${esc(e.compte)}</td>
       <td class="num">${e.montant_initial === null ? '<span class="pill warn">?</span>' : eurC(e.montant_initial)}</td>
       <td class="num">${e.reste === null ? '—' : eurC(e.reste)}${e.montant_initial ? `<div class="bar"><i class="${(e.montant_initial >= 0 ? e.reste < 0 : e.reste > 0) ? 'over' : ''}" style="width:${pct}%"></i></div>` : ''}</td>
       <td><span class="pill ${e.statut === 'ouverte' ? 'ok' : e.statut === 'clôturée' ? '' : 'warn'}">${esc(e.statut)}</span></td>
-      <td class="act">${e.statut !== 'clôturée' ? '<button class="btn sm ico sp" title="Dépenser : la dépense a eu lieu" aria-label="Dépenser">💶</button>' : ''}<button class="btn sm ico ed" title="Modifier l'enveloppe (ce mois seulement)" aria-label="Modifier l'enveloppe">✏️</button>${/Récurrence REC-\d+/.test(e.note || '') ? '<button class="btn sm ico rr" title="Modifier la récurrence (tous les mois à venir)" aria-label="Modifier la récurrence">🔁</button>' : ''}${e.statut === 'clôturée' ? '<button class="btn sm ico ro" title="Rouvrir" aria-label="Rouvrir">↩️</button>' : e.statut === 'ouverte' ? '<button class="btn sm ico cl" title="Clôturer : la prévision est terminée" aria-label="Clôturer">✔️</button>' : '<button class="btn sm ico cl primary" title="Valider (clôturer) : elle disparaît de la liste à traiter et n\'est plus comptée dans le solde" aria-label="Valider">✅</button>'}${e.statut === 'à traiter manuellement' ? '<button class="btn sm ico kp" title="Garder en prévision : elle reste comptée dans le solde et disparaît de la liste à traiter" aria-label="Garder">📌</button>' : ''}<button class="btn sm ico rm" title="Supprimer l'enveloppe" aria-label="Supprimer">🗑</button></td></tr>`;
+      <td class="act">${marqueBtn(e)}${e.statut !== 'clôturée' ? '<button class="btn sm ico sp" title="Dépenser : la dépense a eu lieu" aria-label="Dépenser">💶</button>' : ''}<button class="btn sm ico ed" title="Modifier l'enveloppe (ce mois seulement)" aria-label="Modifier l'enveloppe">✏️</button>${/Récurrence REC-\d+/.test(e.note || '') ? '<button class="btn sm ico rr" title="Modifier la récurrence (tous les mois à venir)" aria-label="Modifier la récurrence">🔁</button>' : ''}${e.statut === 'clôturée' ? '<button class="btn sm ico ro" title="Rouvrir" aria-label="Rouvrir">↩️</button>' : e.statut === 'ouverte' ? '<button class="btn sm ico cl" title="Clôturer : la prévision est terminée" aria-label="Clôturer">✔️</button>' : '<button class="btn sm ico cl primary" title="Valider (clôturer) : elle disparaît de la liste à traiter et n\'est plus comptée dans le solde" aria-label="Valider">✅</button>'}${e.statut === 'à traiter manuellement' ? '<button class="btn sm ico kp" title="Garder en prévision : elle reste comptée dans le solde et disparaît de la liste à traiter" aria-label="Garder">📌</button>' : ''}<button class="btn sm ico rm" title="Supprimer l'enveloppe" aria-label="Supprimer">🗑</button></td></tr>`;
     }).join('') || '<tr><td colspan="8" class="empty">Aucune enveloppe.</td></tr>'}</tbody></table></div>`);
   const byId = {}; list.forEach(e => byId[e.id] = e);
   wrap.onclick = async ev => {
     const tr = ev.target.closest('tr[data-id]'); if (!tr) return; const e = byId[tr.dataset.id], c = ev.target.classList;
+    if (ev.target.closest('.mq')) { marqueModal('env', e, reload); return; }
     if (c.contains('sp')) spendModal(e, reload);
     else if (c.contains('ed')) envModal(e, reload);
     else if (c.contains('rr')) {
