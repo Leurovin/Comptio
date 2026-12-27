@@ -171,7 +171,7 @@ a.lnk{color:var(--brand);cursor:pointer;text-decoration:underline}
 <div id="login">
   <form class="login-box" id="loginForm" autocomplete="on" onsubmit="return false" method="post" action="javascript:void(0)">
     <h1><svg class="logo" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle class="a" cx="16" cy="16" r="15"/><circle class="b" cx="16" cy="16" r="11.5"/><text x="16" y="16.5" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" font-family="Arial,sans-serif">€</text></svg> Comptio</h1>
-    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.18.1</span></p>
+    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.19.0</span></p>
     <label class="f"><span>Identifiant</span><input name="id" type="text" autocomplete="username" required></label>
     <label class="f" style="margin-top:10px"><span>Mot de passe</span><input name="pwd" type="password" autocomplete="current-password" required></label>
     <p class="err-msg" id="loginErr" role="alert"></p>
@@ -883,6 +883,7 @@ function formOp(body, opts) {
     if (!cat.get()) return toast('Choisissez une catégorie dans la liste (ou ajoutez-la avec « + Ajouter »).', 'err');
     const sansEnv = !!(e.submitter && e.submitter.dataset && e.submitter.dataset.noenv);
     const envId = !sansEnv && !el.recur.checked && el.sens.value === 'depense' && !$('#envSug', f).hidden ? el.envsel.value : '';
+    if (envId && !(await depassementOk((envList || []).find(x => x.id === envId), el.montant.value))) return;
     const r = envId ? await run(() => call('env_spend', { id: envId, date: el.date.value, montant: el.montant.value, compte: el.compte.value, mode: el.mode.value, categorie: cat.get(), libelle: el.libelle.value, note: el.note.value, arrondi: el.arrondi.checked }))
       : await run(() => call('op_add', { date: el.date.value, sens: el.sens.value, montant: el.montant.value, compte: el.compte.value, mode: el.mode.value, categorie: cat.get(), libelle: el.libelle.value, note: el.note.value, arrondi: el.arrondi.checked,
       recurrence: el.recur.checked ? { periode_mois: el.periode_mois.value, fin: el.fin_rec.value } : undefined }));
@@ -951,6 +952,7 @@ function formVir(body, opts) {
     e.preventDefault(); const el = f.elements;
     if (!cat.get()) return toast('Choisissez une catégorie.', 'err');
     const envId = el.envsel.value;
+    if (envId && !(await depassementOk((envList || []).find(x => x.id === envId), el.montant.value))) return;
     const r = await run(() => envId
       ? call('env_spend', { id: envId, date: el.date.value, montant: el.montant.value, mode: 'Virement', compte: el.from.value, compteDest: el.to.value, libelle: el.libelle.value, categorie: cat.get() })
       : call('transfer_add', { date: el.date.value, montant: el.montant.value, from: el.from.value, to: el.to.value, libelle: el.libelle.value, categorie: cat.get() }));
@@ -1057,8 +1059,15 @@ function wireSpend(f, getEnv) {
   ['arrondi', 'montant', 'sens', 'id'].forEach(n => { if (el[n]) el[n].addEventListener(n === 'montant' ? 'input' : 'change', arr); }); arr();
   el.mode.addEventListener('change', upd); fill(); return fill;
 }
+/** Dépense supérieure au reste de l'enveloppe : on demande confirmation ; l'opération est alors enregistrée pour son montant réel et l'enveloppe est soldée (0 €). */
+async function depassementOk(env, montant) {
+  if (!env || env.montant_initial === null || env.montant_initial === undefined || env.reste === null || env.reste === undefined) return true;
+  const m = Math.abs(num(montant) || 0), sg = env.montant_initial >= 0 ? 1 : -1, reste = Math.max(0, sg * env.reste);
+  if (!m || m <= reste + 0.005) return true;
+  return !!(await modal('Dépense supérieure à l\'enveloppe', html(`<p>Il ne reste que <b>${eur(reste)}</b> dans l'enveloppe « ${esc(env.libelle)} » et votre dépense est de <b>${eur(m)}</b>.</p><p class="small muted">En enregistrant, l'opération est créée pour ${eur(m)} et l'enveloppe est soldée (0,00 €).</p>`), [{ label: 'Annuler', value: null }, { label: 'Enregistrer et solder l\'enveloppe', value: true, cls: 'primary' }]));
+}
 const spendArgs = el => { lastUsed.arrondi = el.arrondi.checked; return { libelle: el.libelle.value, compte: el.compte.value, compteDest: el.compteDest.value || undefined, arrondi: el.arrondi.checked }; };
-const spendToast = r => r.horsLigne ? null : toast(`Dépense enregistrée${r.transfert ? ' (virement ' + r.transfert + ')' : ''}. Reste : ${eur(r.reste)}${r.arrondi ? ' · ' + eur(r.arrondi) + ' mis dans la cagnotte' : ''}${r.depasse ? ' (dépassement !)' : ''}`, r.depasse ? 'err' : undefined);
+const spendToast = r => r.horsLigne ? null : toast(`Dépense enregistrée${r.transfert ? ' (virement ' + r.transfert + ')' : ''}. Reste : ${eur(r.reste)}${r.arrondi ? ' · ' + eur(r.arrondi) + ' mis dans la cagnotte' : ''}${r.solde ? ' · enveloppe soldée' : ''}`);
 
 async function formEnv(body) {
   const list = (await call('env_list', {})).filter(e => e.statut === 'ouverte' || e.statut === 'montant en attente' || e.statut === 'à traiter manuellement');
@@ -1076,6 +1085,7 @@ async function formEnv(body) {
   f.elements.id.addEventListener('change', () => { fill(); info(); }); info(); body.append(f);
   f.addEventListener('submit', async e => {
     e.preventDefault(); const el = f.elements;
+    if (!(await depassementOk(cur(), el.montant.value))) return;
     const r = await run(() => call('env_spend', Object.assign({ id: el.id.value, date: el.date.value, montant: el.montant.value, mode: el.mode.value }, spendArgs(el))));
     if (!r) return;
     spendToast(r);
@@ -2289,7 +2299,8 @@ function spendModal(e, reload, onDone, dateDef) {
     ${sens ? field('Type', '<select name="sens"><option value="depense">Dépense</option><option value="recette">Recette</option></select>') : ''}</div>${spendExtraHtml()}</form>`);
   wireSpend(f, () => e);
   modal('Dépenser sur l\'enveloppe', f, [{ label: 'Annuler', value: null }, { label: 'Enregistrer', cls: 'primary', action: async () => {
-    const el = f.elements; const r = await call('env_spend', Object.assign({ id: e.id, date: el.date.value, montant: el.montant.value, mode: el.mode.value, sens: el.sens ? el.sens.value : undefined }, spendArgs(el)));
+    const el = f.elements; if (!(await depassementOk(e, el.montant.value))) return false;
+    const r = await call('env_spend', Object.assign({ id: e.id, date: el.date.value, montant: el.montant.value, mode: el.mode.value, sens: el.sens ? el.sens.value : undefined }, spendArgs(el)));
     spendToast(r); if (onDone) await onDone(r); reload(); return true; } }]);
 }
 function envModal(e, reload) {
