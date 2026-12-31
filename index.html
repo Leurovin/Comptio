@@ -171,7 +171,7 @@ a.lnk{color:var(--brand);cursor:pointer;text-decoration:underline}
 <div id="login">
   <form class="login-box" id="loginForm" autocomplete="on" onsubmit="return false" method="post" action="javascript:void(0)">
     <h1><svg class="logo" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><circle class="a" cx="16" cy="16" r="15"/><circle class="b" cx="16" cy="16" r="11.5"/><text x="16" y="16.5" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" font-family="Arial,sans-serif">€</text></svg> Comptio</h1>
-    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.20.0</span></p>
+    <p class="muted" style="margin:0 0 14px">Suivi de comptes <span class="small">· V.2.20.1</span></p>
     <label class="f"><span>Identifiant</span><input name="id" type="text" autocomplete="username" required></label>
     <label class="f" style="margin-top:10px"><span>Mot de passe</span><input name="pwd" type="password" autocomplete="current-password" required></label>
     <p class="err-msg" id="loginErr" role="alert"></p>
@@ -1061,7 +1061,7 @@ function wireSpend(f, getEnv) {
 }
 /* ---- Marques (pense-bêtes) sur les opérations et les enveloppes ---- */
 const MARQUES = [['verifier', '⚠️', 'À vérifier'], ['virement', '💸', 'Virement à faire'], ['rembourse', '🔁', 'Remboursement à vérifier'], ['autre', '📌', 'Autre rappel']];
-(() => { const st = document.createElement('style'); st.textContent = 'tr.mq-verifier>td{background:#fff1b8!important}tr.mq-virement>td{background:#d6e9ff!important}tr.mq-rembourse>td{background:#e6d9ff!important}tr.mq-autre>td{background:#ffdede!important}.btn.mq.off{opacity:.35}'; document.head.append(st); })();
+(() => { const st = document.createElement('style'); st.textContent = 'tr.mq-verifier>td{background:#fff1b8!important}tr.mq-virement>td{background:#d6e9ff!important}tr.mq-rembourse>td{background:#e6d9ff!important}tr.mq-autre>td{background:#ffdede!important}tr[class*="mq-"]>td{color:#1f2937!important}tr[class*="mq-"] .muted,tr[class*="mq-"] .small{color:#4b5563!important}tr[class*="mq-"] a{color:#1d4ed8!important}.btn.mq.off{opacity:.35}'; document.head.append(st); })();
 const marqueDef = m => MARQUES.find(x => x[0] === m);
 const marqueCls = o => (o && o.marque && marqueDef(o.marque)) ? ' mq-' + o.marque : '';
 const marqueTip = o => o.marque && marqueDef(o.marque) ? marqueDef(o.marque)[2] + (o.marque_note ? ' : ' + o.marque_note : '') + ' (cliquer pour modifier)' : 'Marquer cette ligne (à vérifier, virement à faire…)';
